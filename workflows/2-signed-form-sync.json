@@ -1,0 +1,409 @@
+{
+  "name": "Signed form: sync answers and file documents",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "docuseal-form-completed",
+        "options": {}
+      },
+      "id": "fa6f5990-7620-5a2f-bf9a-1f5ab89526da",
+      "name": "Form completed (DocuSeal webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.body.event_type }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "form.completed"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "30025700-48eb-53be-98d0-714a88b7907e",
+      "name": "Is form.completed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// DocuSeal sends answers as [{ field, value }]. Map them onto the sheet's column names,\n// so the form and the sheet can be renamed independently.\nconst FIELD_MAP = {\n  'Date of Birth': 'Date of Birth',\n  'Phone':         'Phone',\n  'Address':       'Address',\n  'Occupation':    'Occupation',\n  'Annual Income': 'Annual Income',\n  'Risk Profile':  'Risk Profile',\n};\nconst d = $input.first().json.body.data;\nconst values = Object.fromEntries((d.values || []).map(v => [v.field, v.value]));\nconst row = {};\nfor (const [formField, column] of Object.entries(FIELD_MAP)) row[column] = values[formField] ?? '';\n\nreturn [{ json: {\n  email: String(d.email || '').toLowerCase(),\n  row,\n  documents: (d.documents || []).map(doc => ({ name: doc.name, url: doc.url })),\n  audit_log_url: d.audit_log_url || null,\n}}];"
+      },
+      "id": "f479a809-2fea-5841-b7db-a642c6d43008",
+      "name": "Map form fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clients",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Email",
+              "lookupValue": "={{ $json.email }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "749a6624-b858-507d-af6a-f9f71f10ffba",
+      "name": "Look up client",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.Status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "Completed"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c48f0ad8-b167-5445-9c5d-beb093313dcf",
+      "name": "Already completed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { \"skipped\": true, \"reason\": \"already processed (DocuSeal retries webhooks)\" } }}",
+        "options": {}
+      },
+      "id": "a4928e71-e4bd-5c0c-99df-e32a6c2ffe47",
+      "name": "Skip repeat webhook",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { Email: $('Map form fields').first().json.email, ...$('Map form fields').first().json.row, Status: 'Completed', 'Completed At': $now.toISO() } }}",
+        "options": {}
+      },
+      "id": "757e5b7a-9edb-5c0d-b6ee-54c2e12f99d8",
+      "name": "Prepare row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clients",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Email"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "4deb9ff1-a3cf-5e51-ae4c-935786bcae11",
+      "name": "Update tracking sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1680,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per signed PDF (plus the audit log), each with the folder to save into.\nconst m = $('Map form fields').first().json;\nconst folderId = $('Look up client').first().json['Signed Folder ID'];\nif (!folderId) throw new Error(`No Signed Folder ID in the sheet for ${m.email}`);\nconst files = m.documents.map(d => ({ url: d.url, fileName: `${d.name}.pdf` }));\nif (m.audit_log_url) files.push({ url: m.audit_log_url, fileName: 'Signature audit log.pdf' });\nreturn files.map(f => ({ json: { ...f, folderId } }));"
+      },
+      "id": "7f50b756-b8bd-5c24-8be0-faeeca551637",
+      "name": "List documents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "b80e49cc-261f-580f-9fd1-781cc558fb60",
+      "name": "Download signed PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "name": "={{ $('List documents').item.json.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('List documents').item.json.folderId }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "9a64b7c4-96e9-53cf-af87-66037faa919d",
+      "name": "Save to client folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2400,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "team@example.com",
+        "subject": "=Onboarding form signed: {{ $('Look up client').first().json['First Name'] }} {{ $('Look up client').first().json['Last Name'] }}",
+        "emailType": "html",
+        "message": "=The onboarding form has been signed.<br><br>Answers are in the tracking sheet, and {{ $('List documents').all().length }} document(s) were saved to the client's Signed Documents folder.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "deeaf74d-bda9-590e-9773-cd643629ee66",
+      "name": "Notify team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2640,
+        100
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "content": "## Signed form\nRegister this webhook in DocuSeal (Settings → Webhooks, event `form.completed`).\n\nMaps the answers onto the tracking sheet, saves the signed PDFs and the audit log into the client's Signed Documents folder, and tells the team. A client already marked Completed is skipped, because DocuSeal can deliver the same webhook more than once.",
+        "width": 520,
+        "height": 200
+      },
+      "id": "803b1082-20d8-5416-b5e6-b4c7e4d5beae",
+      "name": "Note 12",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        -460
+      ]
+    }
+  ],
+  "connections": {
+    "Form completed (DocuSeal webhook)": {
+      "main": [
+        [
+          {
+            "node": "Is form.completed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is form.completed?": {
+      "main": [
+        [
+          {
+            "node": "Map form fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map form fields": {
+      "main": [
+        [
+          {
+            "node": "Look up client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look up client": {
+      "main": [
+        [
+          {
+            "node": "Already completed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already completed?": {
+      "main": [
+        [
+          {
+            "node": "Skip repeat webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare row": {
+      "main": [
+        [
+          {
+            "node": "Update tracking sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update tracking sheet": {
+      "main": [
+        [
+          {
+            "node": "List documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List documents": {
+      "main": [
+        [
+          {
+            "node": "Download signed PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download signed PDF": {
+      "main": [
+        [
+          {
+            "node": "Save to client folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to client folder": {
+      "main": [
+        [
+          {
+            "node": "Notify team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

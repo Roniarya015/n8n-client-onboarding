@@ -1,0 +1,433 @@
+{
+  "name": "Client onboarding: folders, documents and welcome email",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "client-onboarding",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "479b02fa-1a55-54d9-b622-a9b5a3664e49",
+      "name": "New client (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check the incoming data before anything is created, and build the folder name.\nconst b = $input.first().json.body || {};\nconst first = String(b.first_name || '').trim();\nconst last  = String(b.last_name  || '').trim();\nconst email = String(b.email      || '').trim().toLowerCase();\nconst missing = ['first_name', 'last_name', 'email'].filter(k => !String(b[k] || '').trim());\nif (missing.length) throw new Error(`Missing fields: ${missing.join(', ')}`);\nif (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) throw new Error(`Invalid email: ${email}`);\n\nreturn [{ json: {\n  first_name: first,\n  last_name: last,\n  email,\n  meeting_date: b.meeting_date || '',\n  folder_name: `${last}, ${first}`,          // sorts by surname in Drive\n}}];"
+      },
+      "id": "b8e97435-2d74-5889-b512-a318aa16964e",
+      "name": "Validate and format",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clients",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Email",
+              "lookupValue": "={{ $json.email }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f5a69a25-1971-535f-926e-ee17c4451e98",
+      "name": "Look up client",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.Status }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5e4ea20e-0370-5835-ac68-7f3f43090a9f",
+      "name": "Already invited?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { \"skipped\": true, \"reason\": \"client already in the sheet\", \"email\": $('Validate and format').first().json.email } }}",
+        "options": {}
+      },
+      "id": "f024299b-9771-5848-848e-d37528cd19a4",
+      "name": "Skip duplicate",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $('Validate and format').first().json.folder_name }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_CLIENTS_FOLDER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "a00c93d9-ea37-5d9f-b432-57b39dd1eb60",
+      "name": "Create client folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1200,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per subfolder; the next node runs once per item.\nconst parentId = $input.first().json.id;\nreturn ['Compliance', 'ID', 'Signed Documents', 'General']\n  .map(name => ({ json: { name, parentId } }));"
+      },
+      "id": "242da0aa-6142-56b4-be9f-9dd4232b5675",
+      "name": "List subfolders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $json.name }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $json.parentId }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "3f308c97-15cb-5015-bdff-c816960bc605",
+      "name": "Create subfolders",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1680,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "copy",
+        "fileId": {
+          "__rl": true,
+          "value": "YOUR_TERMS_PDF_FILE_ID",
+          "mode": "id"
+        },
+        "name": "Terms of Business - Example Advisory Ltd.pdf",
+        "sameFolder": false,
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('Create subfolders').all().find(i => i.json.name === 'Compliance').json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "3cbe89ea-fd44-5ea0-92c0-6cd6d4d8de7c",
+      "name": "Copy terms of business",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1920,
+        100
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.docuseal.com/submissions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  template_id: 0,\n  send_email: false,\n  submitters: [{\n    role: 'First Party',\n    email: $('Validate and format').first().json.email,\n    external_id: $('Validate and format').first().json.email,\n    fields: [\n      { name: 'Client Name', default_value: $('Validate and format').first().json.first_name + ' ' + $('Validate and format').first().json.last_name },\n      { name: 'Email', default_value: $('Validate and format').first().json.email },\n      { name: 'Meeting Date', default_value: $('Validate and format').first().json.meeting_date }\n    ]\n  }]\n}) }}",
+        "options": {}
+      },
+      "id": "a89c99d9-ebcf-5177-8e94-90b01c445ac5",
+      "name": "Create signing request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        100
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Validate and format').first().json.email }}",
+        "subject": "Welcome to Example Advisory Ltd: please complete your onboarding form",
+        "emailType": "html",
+        "message": "=Dear {{ $('Validate and format').first().json.first_name }},<br><br>\nThank you for choosing Example Advisory Ltd. To get started, please complete and sign your onboarding form:<br><br>\n<a href=\"{{ $json.embed_src }}\">Open your onboarding form</a><br><br>\nIt takes about 15 minutes. Our terms of business are attached to the form for you to read before signing.<br><br>\nKind regards,<br>Example Advisory Ltd",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0d8d58b1-8c99-585e-9168-dc19a8693eda",
+      "name": "Send welcome email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2400,
+        100
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clients",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Email": "={{ $('Validate and format').first().json.email }}",
+            "First Name": "={{ $('Validate and format').first().json.first_name }}",
+            "Last Name": "={{ $('Validate and format').first().json.last_name }}",
+            "Meeting Date": "={{ $('Validate and format').first().json.meeting_date }}",
+            "Folder ID": "={{ $('Create client folder').first().json.id }}",
+            "Signed Folder ID": "={{ $('Create subfolders').all().find(i => i.json.name === 'Signed Documents').json.id }}",
+            "Status": "Invited",
+            "Invited At": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "Email"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "b14a77d0-a1a9-56ce-bb66-c18e7f13dcb6",
+      "name": "Add to tracking sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2640,
+        100
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "content": "## Client onboarding\nPOST `first_name`, `last_name`, `email`, `meeting_date` to the webhook.\n\nCreates the client's Drive folders, copies the terms of business, creates a DocuSeal signing link, emails it and records the client in the tracking sheet. A client already in the sheet is skipped, so a resent form can't create duplicate folders.",
+        "width": 520,
+        "height": 200
+      },
+      "id": "a4a33858-f7e7-542d-9287-37c239f7474f",
+      "name": "Note 12",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        -460
+      ]
+    }
+  ],
+  "connections": {
+    "New client (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Validate and format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and format": {
+      "main": [
+        [
+          {
+            "node": "Look up client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look up client": {
+      "main": [
+        [
+          {
+            "node": "Already invited?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already invited?": {
+      "main": [
+        [
+          {
+            "node": "Skip duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create client folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create client folder": {
+      "main": [
+        [
+          {
+            "node": "List subfolders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List subfolders": {
+      "main": [
+        [
+          {
+            "node": "Create subfolders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create subfolders": {
+      "main": [
+        [
+          {
+            "node": "Copy terms of business",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copy terms of business": {
+      "main": [
+        [
+          {
+            "node": "Create signing request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create signing request": {
+      "main": [
+        [
+          {
+            "node": "Send welcome email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send welcome email": {
+      "main": [
+        [
+          {
+            "node": "Add to tracking sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
